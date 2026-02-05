@@ -6,7 +6,7 @@ import {
 } from './layout-animation.ts'
 import type { CommittedComponentNode, VNode } from './vnode.ts'
 import { isCommittedComponentNode } from './vnode.ts'
-import { findNextSiblingDomAnchor, renderComponent } from './reconcile.ts'
+import { findFirstDomAnchor, findNextSiblingDomAnchor, renderComponent } from './reconcile.ts'
 
 type EmptyFn = () => void
 
@@ -40,8 +40,9 @@ export function createScheduler(doc: Document, rootTarget: EventTarget) {
     // Mark layout elements within updating components as pending BEFORE capture
     // This ensures we only capture/apply for elements whose components are updating
     if (batch.size > 0) {
-      for (let [, domParent] of batch) {
-        markLayoutSubtreePending(domParent)
+      for (let [vnode, domParent] of batch) {
+        let resolvedDomParent = resolveDomParent(vnode, domParent)
+        markLayoutSubtreePending(resolvedDomParent)
       }
     }
 
@@ -64,12 +65,13 @@ export function createScheduler(doc: Document, rootTarget: EventTarget) {
         // would be appended after siblings. The keyed diff has placement logic, but unkeyed
         // diff relies on anchor for correct positioning.
         let anchor = findNextSiblingDomAnchor(vnode, vParent) || undefined
+        let resolvedDomParent = resolveDomParent(vnode, domParent)
         try {
           renderComponent(
             handle,
             curr,
             vnode,
-            domParent,
+            resolvedDomParent,
             handle.frame,
             scheduler,
             rootTarget,
@@ -104,6 +106,14 @@ export function createScheduler(doc: Document, rootTarget: EventTarget) {
     if (flushScheduled) return
     flushScheduled = true
     queueMicrotask(flush)
+  }
+
+  function resolveDomParent(vnode: CommittedComponentNode, fallback: ParentNode): ParentNode {
+    let firstDom = findFirstDomAnchor(vnode)
+    if (firstDom?.parentNode) {
+      return firstDom.parentNode
+    }
+    return fallback
   }
 
   function ancestorIsScheduled(
